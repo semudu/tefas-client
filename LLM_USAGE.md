@@ -55,9 +55,26 @@ Important:
 ## 4. Main API contract
 
 Constructor:
-- Tefas(timeout: float = 30.0, lang: str = "TR")
+- Tefas(timeout: float = 30.0, lang: str = "TR", *, max_retries: int = 3, sleep_on_rate_limit: bool = True, before_request=None, jitter=None)
   - timeout: per-request HTTP timeout in seconds
   - lang: "TR" (Turkish, default) or "EN" (English) — affects text fields in all responses
+  - max_retries: maximum HTTP attempts per request (default 3)
+  - sleep_on_rate_limit: when False, raises RateLimitError immediately on HTTP 429 without sleeping
+  - before_request: optional callback invoked before each HTTP POST (for external rate-limiters)
+  - jitter: optional (min_s, max_s) pre-request jitter override
+
+Allocations-only method:
+- tefas.fetch_allocations(
+    fund_code: str | list[str] = "",
+    *,
+    start_date: date | None = None,
+    end_date: date | None = None,
+    fund_type: Literal["YAT", "EMK", "BYF"] | None = None,
+    umbrella_type: int | None = None,
+    founder_code: str | None = None,
+  ) -> dict[str, list[Allocation]]
+  - Fetches portfolio allocations only (without INFO_URL price requests)
+  - Automatically chunks (<=28 days) and paginates via basSira/bitSira (default page size 50,000)
 
 Fetch method:
 - tefas.fetch(

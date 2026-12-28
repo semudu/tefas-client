@@ -57,12 +57,14 @@ class TestChunkDateRange:
         for cs, ce in chunks:
             assert cs <= ce
             from datetime import timedelta
+
             d = cs
             while d <= ce:
                 all_days.append(d)
                 d += timedelta(days=1)
 
         from datetime import timedelta
+
         expected: list[date] = []
         d = start
         while d <= end:

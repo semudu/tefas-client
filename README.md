@@ -225,7 +225,7 @@ except RateLimitError as e:
 
 ## API reference
 
-### `Tefas(timeout: float = 30.0, lang: str = "TR")`
+### `Tefas(timeout: float = 30.0, lang: str = "TR", *, max_retries: int = 3, sleep_on_rate_limit: bool = True, before_request=None, jitter=None)`
 
 Context manager for managing HTTP connections and sessions.
 
@@ -238,10 +238,25 @@ with Tefas(timeout=15.0, lang="EN") as tefas:
 |-----------|------|---------|-------------|
 | `timeout` | `float` | `30.0` | Per-request HTTP timeout in seconds |
 | `lang` | `str` | `"TR"` | Response language: `"TR"` (Turkish) or `"EN"` (English) |
+| `max_retries` | `int` | `3` | Maximum HTTP attempts per request |
+| `sleep_on_rate_limit` | `bool` | `True` | When `False`, raises `RateLimitError` immediately on HTTP 429 instead of sleeping |
+| `before_request` | `Callable[[], None] \| None` | `None` | Optional callback invoked immediately before each HTTP POST (for external rate-limiters) |
+| `jitter` | `tuple[float, float] \| None` | `None` | Optional pre-request jitter override; pass `(0.0, 0.0)` when using an external limiter |
+
+### `Tefas.fetch_allocations(...) -> dict[str, list[Allocation]]`
+
+Fetch portfolio allocations directly without issuing `INFO_URL` price requests. Supports single fund, list of codes, or all funds (`fund_code=""`) with automatic chunking and `basSira`/`bitSira` pagination.
+
+```python
+with Tefas() as tefas:
+    # Latest portfolio allocation for all YAT funds in one request
+    allocs = tefas.fetch_allocations(start_date=date.today(), end_date=date.today(), fund_type="YAT")
+    print(allocs["AAK"][0].assets)
+```
 
 ### `Tefas.fetch(...) -> dict[str, Fund]`
 
-Fetch fund price history for a given date range. Large ranges are automatically split into ≤28-day chunks.
+Fetch fund price history for a given date range. Large ranges are automatically split into ≤28-day chunks and paginated via `basSira`/`bitSira` (default page size `50,000`) so bulk queries never silently truncate. Multi-chunk auto-detection probes the latest chunk first to avoid wasted requests.
 
 ```python
 with Tefas() as tefas:

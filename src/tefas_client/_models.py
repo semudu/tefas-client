@@ -55,9 +55,9 @@ _ASSET_NAMES: dict[str, str] = {
     "ybyf": "Yabanci BYF",
     "byf": "Borsa Yatirim Fonu",
     "gykb": "Girisim Yatirim Kurulusu Payi",
-    "gsykb": "Girisim Sermayesi Yatirim Kuruluu Payi",
+    "gsykb": "Girisim Sermayesi Yatirim Kurulusu Payi",
     "gyy": "Girisim Sermayesi Yatirim Fonu",
-    "gsyy": "Girişim Sermayesi Yatirim Yonetim Fonu",
+    "gsyy": "Girisim Sermayesi Yatirim Yonetim Fonu",
     "gas": "Gayrimenkul Sertifikasi",
     "vdm": "Varliga Dayali Menkul Kiymet",
     "db": "Doviz Odemenli Tahvil",
@@ -318,4 +318,3 @@ class FundDetails(BaseModel):
             start_time=row.basIsSaat,
             end_time=row.sonIsSaat,
         )
-

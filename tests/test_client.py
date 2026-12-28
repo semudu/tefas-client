@@ -77,9 +77,7 @@ class TestTefasHttpClientErrors:
             client.post(INFO_URL, _body())
 
     def test_invalid_json_raises_tefas_error(self, httpx_mock: HTTPXMock):
-        httpx_mock.add_response(
-            url=INFO_URL, method="POST", status_code=200, text="not json"
-        )
+        httpx_mock.add_response(url=INFO_URL, method="POST", status_code=200, text="not json")
         with TefasHttpClient() as client, pytest.raises(TefasError):
             client.post(INFO_URL, _body())
 
@@ -89,3 +87,46 @@ class TestTefasHttpClientContextManager:
         client = TefasHttpClient()
         with pytest.raises(RuntimeError):
             client.post(INFO_URL, _body())
+
+
+class TestTefasHttpClientControls:
+    def test_invalid_max_retries_raises(self):
+        with pytest.raises(ValueError, match="max_retries"):
+            TefasHttpClient(max_retries=0)
+
+    def test_sleep_on_rate_limit_false_raises_immediately(self, httpx_mock: HTTPXMock):
+        httpx_mock.add_response(
+            url=INFO_URL,
+            method="POST",
+            status_code=429,
+            headers={"Retry-After": "48"},
+        )
+        with (
+            TefasHttpClient(max_retries=3, sleep_on_rate_limit=False) as client,
+            pytest.raises(RateLimitError) as exc_info,
+        ):
+            client.post(INFO_URL, _body())
+        assert exc_info.value.retry_after == pytest.approx(48.0)
+        assert len(httpx_mock.get_requests()) == 1
+
+    def test_before_request_called_each_attempt(self, httpx_mock: HTTPXMock):
+        calls = 0
+
+        def hook() -> None:
+            nonlocal calls
+            calls += 1
+
+        httpx_mock.add_exception(httpx.NetworkError("boom"), url=INFO_URL, method="POST")
+        httpx_mock.add_response(url=INFO_URL, method="POST", json=_info_payload())
+
+        with TefasHttpClient(max_retries=2, before_request=hook, jitter=(0.0, 0.0)) as client:
+            rows = client.post(INFO_URL, _body())
+
+        assert len(rows) == 2
+        assert calls == 2
+
+    def test_max_retries_one_does_not_retry(self, httpx_mock: HTTPXMock):
+        httpx_mock.add_exception(httpx.NetworkError("boom"), url=INFO_URL, method="POST")
+        with TefasHttpClient(max_retries=1) as client, pytest.raises(TefasError):
+            client.post(INFO_URL, _body())
+        assert len(httpx_mock.get_requests()) == 1

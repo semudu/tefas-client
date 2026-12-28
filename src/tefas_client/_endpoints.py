@@ -25,6 +25,8 @@ FUND_TYPES_URL = f"{BASE_URL}/api/funds/fonTurGetir"
 FUND_FOUNDERS_URL = f"{BASE_URL}/api/funds/fonKurucuGetir"
 FUND_PROFILE_URL = f"{BASE_URL}/api/funds/fonProfilBilgiGetir"
 
+DEFAULT_PAGE_SIZE = 50_000
+
 # ---------------------------------------------------------------------------
 # Request body
 # ---------------------------------------------------------------------------
@@ -42,7 +44,7 @@ class RequestBody(BaseModel):
     basTarih: str | None = None  # YYYYMMDD — optional for snapshot endpoints
     bitTarih: str | None = None  # YYYYMMDD — optional for snapshot endpoints
     basSira: int = 1
-    bitSira: int = 9999
+    bitSira: int = DEFAULT_PAGE_SIZE
     fonTurAciklama: str | None = None
     dil: str = "TR"
     kurucuKod: str | None = None
@@ -214,7 +216,15 @@ class FundProfileRow(BaseModel):
 
     model_config = {"extra": "allow", "populate_by_name": True}
 
-    @field_validator("minAlis", "minSatis", "maxAlis", "maxSatis", "cikisKomisyonu", "girisKomisyonu", mode="before")
+    @field_validator(
+        "minAlis",
+        "minSatis",
+        "maxAlis",
+        "maxSatis",
+        "cikisKomisyonu",
+        "girisKomisyonu",
+        mode="before",
+    )
     @classmethod
     def coerce_float(cls, v: Any) -> float | None:
         if v is None or v == "":
@@ -233,4 +243,3 @@ class FundProfileRow(BaseModel):
             return int(float(v))
         except (TypeError, ValueError):
             return None
-

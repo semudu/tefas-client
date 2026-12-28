@@ -12,6 +12,7 @@ from __future__ import annotations
 import logging
 import random
 import time
+from collections.abc import Callable
 from typing import Any
 
 import httpx
@@ -50,8 +51,22 @@ class TefasHttpClient:
             rows = client.post(INFO_URL, body)
     """
 
-    def __init__(self, timeout: float = _DEFAULT_TIMEOUT) -> None:
+    def __init__(
+        self,
+        timeout: float = _DEFAULT_TIMEOUT,
+        *,
+        max_retries: int = _MAX_RETRIES,
+        sleep_on_rate_limit: bool = True,
+        before_request: Callable[[], None] | None = None,
+        jitter: tuple[float, float] | None = None,
+    ) -> None:
+        if max_retries < 1:
+            raise ValueError("max_retries must be >= 1")
         self._timeout = timeout
+        self._max_retries = max_retries
+        self._sleep_on_rate_limit = sleep_on_rate_limit
+        self._before_request = before_request
+        self._jitter = jitter
         self._client: httpx.Client | None = None
 
     # ------------------------------------------------------------------
@@ -100,36 +115,45 @@ class TefasHttpClient:
         payload = body.model_dump()
         last_exc: Exception | None = None
 
-        time.sleep(random.uniform(*_jitter_range))
+        jitter_bounds = _jitter_range if self._jitter is None else self._jitter
+        if jitter_bounds[1] > 0:
+            time.sleep(random.uniform(*jitter_bounds))
 
-        for attempt in range(_MAX_RETRIES):
+        for attempt in range(self._max_retries):
+            if self._before_request is not None:
+                self._before_request()
             try:
                 response = self._client.post(url, json=payload)
             except httpx.TimeoutException as exc:
-                logger.warning("TEFAS request timed out (attempt %d/%d)", attempt + 1, _MAX_RETRIES)
+                logger.warning(
+                    "TEFAS request timed out (attempt %d/%d)", attempt + 1, self._max_retries
+                )
                 last_exc = exc
-                self._sleep_backoff(attempt)
+                if attempt < self._max_retries - 1:
+                    self._sleep_backoff(attempt)
                 continue
             except httpx.RequestError as exc:
                 logger.warning(
-                    "TEFAS network error %s (attempt %d/%d)", exc, attempt + 1, _MAX_RETRIES
+                    "TEFAS network error %s (attempt %d/%d)", exc, attempt + 1, self._max_retries
                 )
                 last_exc = exc
-                self._sleep_backoff(attempt)
+                if attempt < self._max_retries - 1:
+                    self._sleep_backoff(attempt)
                 continue
 
             if response.status_code == 429:
                 retry_after = self._parse_retry_after(response)
-                if attempt < _MAX_RETRIES - 1:
-                    logger.warning(
-                        "Rate limited by TEFAS, waiting %.0fs (attempt %d/%d)",
-                        retry_after or _BACKOFF_BASE ** (attempt + 1),
-                        attempt + 1,
-                        _MAX_RETRIES,
-                    )
-                    time.sleep(retry_after or _BACKOFF_BASE ** (attempt + 1))
-                    continue
-                raise RateLimitError(retry_after)
+                if not self._sleep_on_rate_limit or attempt >= self._max_retries - 1:
+                    raise RateLimitError(retry_after)
+                wait_s = retry_after or _BACKOFF_BASE ** (attempt + 1)
+                logger.warning(
+                    "Rate limited by TEFAS, waiting %.0fs (attempt %d/%d)",
+                    wait_s,
+                    attempt + 1,
+                    self._max_retries,
+                )
+                time.sleep(wait_s)
+                continue
 
             if response.status_code != 200:
                 raise TefasError(
@@ -146,18 +170,16 @@ class TefasHttpClient:
                 result_list = []
 
             if raise_on_empty and len(result_list) == 0:
-                raise EmptyResponseError(
-                    f"TEFAS returned no data rows for request to {url}"
-                )
+                raise EmptyResponseError(f"TEFAS returned no data rows for request to {url}")
 
             return result_list
 
         # All retries exhausted
         if last_exc is not None:
             raise TefasError(
-                f"TEFAS request failed after {_MAX_RETRIES} attempts"
+                f"TEFAS request failed after {self._max_retries} attempts"
             ) from last_exc
-        raise TefasError(f"TEFAS request failed after {_MAX_RETRIES} attempts")
+        raise TefasError(f"TEFAS request failed after {self._max_retries} attempts")
 
     # ------------------------------------------------------------------
     # Internal helpers
