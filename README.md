@@ -4,26 +4,26 @@
 [![PyPI - Python Version](https://img.shields.io/pypi/pyversions/tefas-client.svg)](https://pypi.org/project/tefas-client/)
 [![PyPI - License](https://img.shields.io/pypi/l/tefas-client.svg)](LICENSE)
 [![CI](https://github.com/semudu/tefas-client/actions/workflows/ci.yml/badge.svg)](https://github.com/semudu/tefas-client/actions/workflows/ci.yml)
-[![Docs](https://img.shields.io/badge/docs-latest-blue.svg)](https://github.com/semudu/tefas-client#readme)
+[![Typing](https://img.shields.io/badge/typing-strict%20mypy%20%7C%20PEP%20561-blue.svg)](https://github.com/semudu/tefas-client)
 
-**tefas-client** is a type-safe Python client for real-time fund data from [TEFAS](https://www.tefas.gov.tr) (Türkiye Elektronik Fon Alım Satım Platformu).
+> 🇬🇧 **English** | 🇹🇷 **[Türkçe Dokümantasyon (README.tr.md)](README.tr.md)** | 🤖 **[LLM Usage Guide (LLM_USAGE.md)](LLM_USAGE.md)**
 
-Fetch fund prices, allocations, and metrics with a simple, synchronous API. Perfect for building financial dashboards, analysis tools, and investment tracking apps.
+**tefas-client** is a modern, type-safe Python client for [TEFAS](https://www.tefas.gov.tr) & **BEFAS** (Türkiye Elektronik Fon Alım Satım Platformu) — covering **Yatırım Fonları (`YAT`)**, **BES / Emeklilik Fonları (`EMK`)**, and **Borsa Yatırım Fonları (`BYF`)**.
 
-> **v2 API** — Production-ready, fully tested, zero breaking changes.
+Built specifically for the **post-2024 TEFAS JSON API** with Pydantic v2 models, automatic 28-day date chunking, automatic pagination (no silent truncation on bulk queries), and zero runtime bloat (`httpx` + `pydantic` only).
 
-## Features
+---
 
-- **📊 Real-time data**: Fund prices (NAV), market cap, investor counts
-- **🔍 Portfolio breakdown**: Asset allocation across thousands of securities
-- **🗂️ Fund discovery**: List umbrella fund types and founder institutions, with built-in caching
-- **📋 Fund snapshots**: Instant overview (price, daily return, category rank, market share)
-- **🌍 Language support**: Turkish (`TR`) and English (`EN`) responses
-- **🔎 Advanced filters**: Filter by umbrella type code or founder institution
-- **⏱️ Smart chunking**: Automatic handling of TEFAS's 28-day query limits
-- **🛡️ Type-safe**: Full Pydantic validation, mypy compatible
-- **⚡ Resilient**: Exponential backoff, automatic weekend date handling
-- **🐍 Modern Python**: 3.10+ with context manager support
+## Why `tefas-client`?
+
+- **Post-2024 TEFAS JSON API:** Works cleanly against the current `tefas.gov.tr/api/funds/` endpoints (not legacy broken HTML scrapers).
+- **Full Fund Universe (`YAT` + `BEFAS/EMK` + `BYF`):** Investment funds, pension (BES) funds, and ETFs with automatic fund-type detection (`YAT → EMK → BYF`).
+- **Zero Silent Truncation:** Automatically chunks ranges into ≤28-day windows and paginates `basSira`/`bitSira` (default page size `50,000`) so all-fund queries never drop rows.
+- **Rich Endpoints Beyond Prices:** Instant snapshots (`fetch_overview`), detailed SPK risk/valor/commission/ISIN profiles (`fetch_details`), standalone portfolio allocations (`fetch_allocations`), umbrella fund types (`fetch_fund_types`), and founder lists (`fetch_founders`).
+- **Production & Daemon Ready:** Configurable `max_retries`, `sleep_on_rate_limit`, `before_request` hook for external rate-limiters, and thread-safe discovery caching.
+- **Strictly Typed & LLM-Ready:** Frozen Pydantic v2 models, `mypy --strict`, PEP 561 `py.typed`, plus a dedicated [LLM_USAGE.md](LLM_USAGE.md) for AI coding assistants.
+
+---
 
 ## Installation
 
@@ -31,558 +31,188 @@ Fetch fund prices, allocations, and metrics with a simple, synchronous API. Perf
 pip install tefas-client
 ```
 
-### Other package managers
+Or with `uv` / `poetry`:
 
 ```bash
-# uv
-uv pip install tefas-client
-
-# Poetry
+uv add tefas-client
+# or
 poetry add tefas-client
-
-# Conda
-conda install -c conda-forge tefas-client
 ```
 
-## Quick start
+Requires **Python 3.10+**.
 
-```python
-from datetime import date
-from tefas_client import Tefas
+---
 
-# Basic usage – single fund
-with Tefas() as tefas:
-    funds = tefas.fetch("AAK", start_date=date(2024, 2, 1), end_date=date(2024, 2, 1))
-    fund = funds["AAK"]
-    print(f"{fund.title}: {fund.latest().price} TRY")
-    # Output: Ak Portfoy Amerikan Dolar Yabanci BYF: 23.456789 TRY
-```
-
-## Usage Examples
-
-### Basic: Fetch latest price
+## Quick Start
 
 ```python
 from datetime import date, timedelta
 from tefas_client import Tefas
 
-with Tefas(timeout=15.0) as tefas:
-    today = date.today()
-    funds = tefas.fetch("AAK", start_date=today, end_date=today)
-    latest = funds["AAK"].latest()
-    print(f"Price: {latest.price}")
-    print(f"Market Cap: {latest.market_cap} TRY")
-    print(f"Investors: {latest.number_of_investors}")
-```
-
-### Advanced: Date range with allocation
-
-```python
-from datetime import date
-from tefas_client import Tefas
+end = date.today()
+start = end - timedelta(days=7)
 
 with Tefas() as tefas:
-    # Fetch 3-month history with portfolio breakdown
-    funds = tefas.fetch(
-        "AAK",
-        start_date=date(2024, 1, 1),
-        end_date=date(2024, 3, 31),
-        include_allocation=True,
-    )
-    
-    for history in funds["AAK"].history:
-        print(f"{history.date}: {history.price} TRY")
-        
-        if history.allocation:
-            print("  Top holdings:")
-            for code in list(history.allocation.assets.keys())[:3]:
-                pct = history.allocation.assets[code]
-                name = history.allocation.asset_names[code]
-                print(f"    {name}: {pct:.2f}%")
-```
+    # 1. Historical NAV, AUM, and investor count
+    funds = tefas.fetch("AFT", start_date=start, end_date=end)
+    latest = funds["AFT"].latest()
+    print(f"{funds['AFT'].title}: {latest.price} TL ({latest.date})")
 
-### Batch: Multiple funds at once
-
-```python
-from datetime import date
-from tefas_client import Tefas
-
-fund_codes = ["AAK", "AAFTIYTF", "AKBLV"]
-
-with Tefas() as tefas:
-    # Fetch all funds at once (empty code = all available funds)
-    all_funds = tefas.fetch(start_date=date(2024, 2, 1), end_date=date(2024, 2, 28))
-    
-    # Filter to codes of interest
-    for code in fund_codes:
-        if code in all_funds:
-            fund = all_funds[code]
-            price = fund.latest().price
-            print(f"{code}: {price}")
-```
-
-### Fund overview: instant snapshot
-
-```python
-from tefas_client import Tefas
-
-with Tefas() as tefas:
+    # 2. Instant snapshot (daily return, category rank, market share)
     ov = tefas.fetch_overview("IPB")
-    print(f"{ov.title}")
-    print(f"  Price     : {ov.price} TRY")
-    print(f"  Daily ret : {ov.daily_return}%")
-    print(f"  Rank      : {ov.category_rank}/{ov.category_fund_count} in {ov.category}")
-    print(f"  Investors : {ov.number_of_investors:,}")
-    print(f"  Mkt share : {ov.market_share}%")
+    print(f"{ov.code}: {ov.price} TL | Rank {ov.category_rank}/{ov.category_fund_count}")
+
+    # 3. Detailed fund profile (SPK risk 1–7, buy/sell valor, TEFAS status, ISIN)
+    details = tefas.fetch_details("TLY")
+    print(f"Risk: {details.risk_value}/7 | Valor: T+{details.buy_valor}/T+{details.sell_valor}")
 ```
 
-### Discovery: list fund types and founders
+More runnable scripts live in [`examples/`](examples/):
+- [`examples/basic_usage.py`](examples/basic_usage.py) — prices, snapshot, and risk/valor profile
+- [`examples/befas_and_allocations.py`](examples/befas_and_allocations.py) — BEFAS (`EMK`) funds & single-request bulk allocations
+- [`examples/pandas_analysis.py`](examples/pandas_analysis.py) — multi-fund Pandas DataFrame & return table
+
+---
+
+## Common Recipes
+
+### Portfolio Allocations Only (All Funds in 1 Request)
+
+Use `fetch_allocations()` when you only need asset-class breakdowns (`hs`, `yhs`, `km`, `dt`, `r`, …) without issuing price (`INFO_URL`) requests:
 
 ```python
+from datetime import date, timedelta
 from tefas_client import Tefas
 
-with Tefas() as tefas:
-    # Umbrella fund type codes — use as umbrella_type= in fetch()
-    types = tefas.fetch_fund_types()
-    for t in types:
-        print(t.code, t.name)
+target = date.today() - timedelta(days=1)
 
-    # Founder codes — use as founder_code= in fetch()
-    founders = tefas.fetch_founders()
-    for f in founders:
-        print(f.code, f.name)
+with Tefas() as tefas:
+    # Latest allocation for ALL ~1,900+ YAT funds in a single request
+    allocs = tefas.fetch_allocations(start_date=target, end_date=target, fund_type="YAT")
+    aft_alloc = allocs["AFT"][-1]
+    for code, pct in sorted(aft_alloc.assets.items(), key=lambda x: x[1], reverse=True)[:5]:
+        print(f"{aft_alloc.asset_names[code]} ({code}): %{pct:.2f}")
 ```
 
-### Filtered fetch: umbrella type + founder
+### BEFAS (BES / Pension) & Filtered Discovery
 
 ```python
 from datetime import date
 from tefas_client import Tefas
 
 with Tefas() as tefas:
-    # Only equity umbrella funds (code 104) by a specific founder
-    funds = tefas.fetch(
+    types = tefas.fetch_fund_types("YAT")      # e.g. 104 = Hisse Senedi Şemsiye Fonu
+    founders = tefas.fetch_founders("YAT")     # e.g. "IPO" = İş Portföy
+
+    # Filter by umbrella type and founder
+    equity_funds = tefas.fetch(
         fund_type="YAT",
         umbrella_type=104,
         founder_code="IPO",
-        start_date=date(2024, 2, 1),
-        end_date=date(2024, 2, 29),
+        start_date=date(2025, 2, 1),
+        end_date=date(2025, 2, 28),
     )
-    for code, fund in funds.items():
-        print(code, fund.latest().price)
+
+    # All BEFAS / BES pension funds
+    bes_funds = tefas.fetch(fund_type="EMK", start_date=date(2025, 2, 28), end_date=date(2025, 2, 28))
 ```
 
-### English language responses
+### English Responses (`lang="EN"`)
 
 ```python
 from tefas_client import Tefas
 
 with Tefas(lang="EN") as tefas:
     ov = tefas.fetch_overview("IPB")
-    print(ov.category)   # "Money Market Fund" instead of "Para Piyasası Fonu"
-
-    types = tefas.fetch_fund_types()
-    print(types[0].name) # English umbrella type names
+    print(ov.category)  # English category name
 ```
 
-### Integration: Export to Pandas
+### Using with an External Rate-Limiter / Daemon
 
 ```python
-import pandas as pd
-from datetime import date
-from tefas_client import Tefas
+from tefas_client import Tefas, RateLimitError
 
-with Tefas() as tefas:
-    funds = tefas.fetch("AAK", start_date=date(2024, 1, 1), end_date=date(2024, 3, 31))
-    
-    # Convert to DataFrame
-    df = pd.DataFrame([
-        {
-            "date": h.date,
-            "price": h.price,
-            "market_cap": h.market_cap,
-            "investors": h.number_of_investors,
-        }
-        for h in funds["AAK"].history
-    ])
-    
-    print(df.describe())
+def my_rate_gate() -> None:
+    ...  # acquire token from your central rate-limiter
+
+with Tefas(
+    max_retries=2,
+    sleep_on_rate_limit=False,   # raise RateLimitError immediately instead of sleeping 48s
+    before_request=my_rate_gate, # invoked before every HTTP POST
+    jitter=(0.0, 0.0),           # disable built-in jitter when using an external gate
+) as tefas:
+    try:
+        funds = tefas.fetch("AFT", fund_type="YAT")
+    except RateLimitError as exc:
+        print(f"Retry after {exc.retry_after}s")
 ```
 
-### Error handling
+---
 
-```python
-from tefas_client import Tefas, RateLimitError, EmptyResponseError
+## API Reference
 
-try:
-    with Tefas() as tefas:
-        funds = tefas.fetch("INVALID")
-except EmptyResponseError:
-    print("No data for this date range")
-except RateLimitError as e:
-    print(f"Rate limited. Retry after {e.retry_after} seconds")
-```
-
-## API reference
-
-### `Tefas(timeout: float = 30.0, lang: str = "TR", *, max_retries: int = 3, sleep_on_rate_limit: bool = True, before_request=None, jitter=None)`
-
-Context manager for managing HTTP connections and sessions.
-
-```python
-with Tefas(timeout=15.0, lang="EN") as tefas:
-    funds = tefas.fetch("AAK", start_date=date.today(), end_date=date.today())
-```
+### `Tefas(timeout=30.0, lang="TR", *, max_retries=3, sleep_on_rate_limit=True, before_request=None, jitter=None)`
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `timeout` | `float` | `30.0` | Per-request HTTP timeout in seconds |
-| `lang` | `str` | `"TR"` | Response language: `"TR"` (Turkish) or `"EN"` (English) |
+| `lang` | `str` | `"TR"` | Response language: `"TR"` or `"EN"` |
 | `max_retries` | `int` | `3` | Maximum HTTP attempts per request |
-| `sleep_on_rate_limit` | `bool` | `True` | When `False`, raises `RateLimitError` immediately on HTTP 429 instead of sleeping |
-| `before_request` | `Callable[[], None] \| None` | `None` | Optional callback invoked immediately before each HTTP POST (for external rate-limiters) |
-| `jitter` | `tuple[float, float] \| None` | `None` | Optional pre-request jitter override; pass `(0.0, 0.0)` when using an external limiter |
+| `sleep_on_rate_limit` | `bool` | `True` | When `False`, raises `RateLimitError` immediately on HTTP 429 |
+| `before_request` | `Callable[[], None] \| None` | `None` | Callback invoked immediately before each HTTP POST |
+| `jitter` | `tuple[float, float] \| None` | `None` | Optional pre-request `(min_s, max_s)` jitter override |
 
-### `Tefas.fetch_allocations(...) -> dict[str, list[Allocation]]`
+### Methods
 
-Fetch portfolio allocations directly without issuing `INFO_URL` price requests. Supports single fund, list of codes, or all funds (`fund_code=""`) with automatic chunking and `basSira`/`bitSira` pagination.
+| Method | Returns | Description |
+|--------|---------|-------------|
+| `fetch(fund_code="", *, start_date=None, end_date=None, include_allocation=False, fund_type=None, umbrella_type=None, founder_code=None)` | `dict[str, Fund]` | Historical NAV, AUM, shares, investor count (and optional allocations). Auto-chunks (≤28d), auto-paginates (`basSira`/`bitSira`), and smart-probes multi-chunk auto-detect. |
+| `fetch_allocations(fund_code="", *, start_date=None, end_date=None, fund_type=None, umbrella_type=None, founder_code=None)` | `dict[str, list[Allocation]]` | Portfolio asset-class breakdowns only (no `INFO_URL` price request). |
+| `fetch_overview(fund_code)` | `FundOverview` | Instant snapshot: latest price, daily return, category rank, market share, investor count. |
+| `fetch_details(fund_code)` | `FundDetails` | Detailed profile: `isin_code`, `risk_value` (1–7), `buy_valor`/`sell_valor`, `tefas_status`, `entry_commission`/`exit_commission`, `interest_content`, `start_time`/`end_time`, `kap_link`. |
+| `fetch_fund_types(fund_type="YAT", *, refresh=False)` | `list[UmbrellaFundType]` | Umbrella fund category codes & names (cached per instance, thread-safe). |
+| `fetch_founders(fund_type="YAT", *, refresh=False)` | `list[Founder]` | Founder institution codes & names (cached per instance, thread-safe). |
 
-```python
-with Tefas() as tefas:
-    # Latest portfolio allocation for all YAT funds in one request
-    allocs = tefas.fetch_allocations(start_date=date.today(), end_date=date.today(), fund_type="YAT")
-    print(allocs["AAK"][0].assets)
-```
+### Core Data Models
 
-### `Tefas.fetch(...) -> dict[str, Fund]`
+- **`Fund`**: `code`, `title`, `history: list[History]`, `latest() -> History`
+- **`History`**: `date`, `price`, `market_cap`, `number_of_shares`, `number_of_investors`, `exchange_bulletin_price`, `allocation: Allocation | None`
+- **`Allocation`**: `date`, `assets: dict[str, float]` (e.g. `{"yhs": 94.5, "r": 5.5}`), `asset_names: dict[str, str]` (e.g. `{"yhs": "Yabanci Hisse Senedi"}`)
+- **`FundOverview`**: `code`, `title`, `price`, `daily_return`, `shares`, `market_cap`, `category`, `category_rank`, `category_fund_count`, `number_of_investors`, `market_share`
+- **`FundDetails`**: `code`, `title`, `isin_code`, `risk_value`, `buy_valor`, `sell_valor`, `tefas_status`, `min_buy_amount`, `max_buy_amount`, `min_sell_amount`, `max_sell_amount`, `entry_commission`, `exit_commission`, `interest_content`, `start_time`, `end_time`, `kap_link`
 
-Fetch fund price history for a given date range. Large ranges are automatically split into ≤28-day chunks and paginated via `basSira`/`bitSira` (default page size `50,000`) so bulk queries never silently truncate. Multi-chunk auto-detection probes the latest chunk first to avoid wasted requests.
+### Exceptions
 
-```python
-with Tefas() as tefas:
-    # Single fund — type auto-detected (YAT → EMK → BYF)
-    funds = tefas.fetch("AAK", start_date=date(2024, 1, 1), end_date=date(2024, 3, 31))
-
-    # All investment funds
-    all_funds = tefas.fetch(start_date=date.today(), end_date=date.today())
-
-    # Pension (BES) funds filtered by founder
-    funds = tefas.fetch(fund_type="EMK", founder_code="IPO", start_date=date(2024, 2, 1))
-
-    # Filter by umbrella type (e.g. equity funds = 104)
-    funds = tefas.fetch(fund_type="YAT", umbrella_type=104, start_date=date(2024, 2, 1))
-```
-
-| Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
-| `fund_code` | `str \| list[str]` | `""` | TEFAS code(s), e.g. `"AAK"` or `["AAK", "TLY"]`. Empty = all funds |
-| `start_date` | `date \| None` | `end_date` | Inclusive range start. Defaults to `end_date` |
-| `end_date` | `date \| None` | today | Inclusive range end. Auto-adjusted to nearest Friday if weekend |
-| `include_allocation` | `bool` | `False` | Include portfolio allocation breakdown |
-| `fund_type` | `"YAT" \| "EMK" \| "BYF" \| None` | `None` | Fund type. When `None` and a specific code is given, auto-detected via YAT → EMK → BYF |
-| `umbrella_type` | `int \| None` | `None` | Umbrella fund type code (e.g. `104`). Use `fetch_fund_types()` to list valid codes |
-| `founder_code` | `str \| None` | `None` | Founder institution code (e.g. `"IPO"`). Use `fetch_founders()` to list valid codes |
-
-**Returns:** `dict[str, Fund]` — mapping of fund code → fund data
+All exceptions inherit from `TefasError`:
+- `RateLimitError` (with `.retry_after: float | None`)
+- `EmptyResponseError`
+- `TefasError`
 
 ---
 
-### `Tefas.fetch_overview(fund_code: str) -> FundOverview`
+## Using with AI / LLMs & Ecosystem
 
-Fetch an instant snapshot of a single fund — current price, daily return, category ranking, and market share. Not a time-series; reflects the state at call time.
-
-```python
-from tefas_client import Tefas, FundOverview
-
-with Tefas() as tefas:
-    ov = tefas.fetch_overview("IPB")
-    print(f"{ov.title}: {ov.price} TRY, rank {ov.category_rank}/{ov.category_fund_count}")
-```
-
-| Field | Type | Description |
-|-------|------|-------------|
-| `code` | `str` | TEFAS fund code |
-| `title` | `str` | Full fund name |
-| `price` | `float \| None` | Latest NAV in TRY |
-| `daily_return` | `float \| None` | Daily return percentage |
-| `shares` | `float \| None` | Total circulating shares |
-| `market_cap` | `float \| None` | Portfolio size in TRY |
-| `category` | `str \| None` | Fund category name |
-| `category_rank` | `int \| None` | Rank within category |
-| `category_fund_count` | `int \| None` | Total funds in category |
-| `number_of_investors` | `int \| None` | Active investor count |
-| `market_share` | `float \| None` | Market share percentage |
+- **LLM Coding Guide:** Point Cursor, Claude, or Copilot to [`LLM_USAGE.md`](LLM_USAGE.md) for canonical snippets, exact field names, and TEFAS rate-limit rules.
+- **Turkish Capital Markets Ecosystem:**
+  - [`kap-client`](https://github.com/semudu/kap-client) — Type-safe Python client for KAP (Kamuyu Aydınlatma Platformu) company & fund disclosures.
+  - [`fon-mcp`](https://github.com/semudu/fon-mcp) — Local MCP server combining `tefas-client` + `kap-client` + DuckDB analytics so LLMs can directly query Turkish funds.
 
 ---
 
-### `Tefas.fetch_fund_types(fund_type: "YAT" | "EMK" = "YAT", *, refresh: bool = False) -> list[UmbrellaFundType]`
+## Known TEFAS API Constraints
 
-List umbrella fund type codes and names. Pass the returned `code` values as `umbrella_type` in `fetch()`.
-
-Results are **cached per instance** — the second call returns the same list without hitting the API. Pass `refresh=True` to force a fresh request.
-
-```python
-from tefas_client import Tefas
-
-with Tefas() as tefas:
-    types = tefas.fetch_fund_types()          # fetches from API
-    types = tefas.fetch_fund_types()          # returns cached result
-    types = tefas.fetch_fund_types(refresh=True)  # forces fresh fetch
-    for t in types:
-        print(t.code, t.name)  # e.g. 104 "Hisse Senedi Şemsiye Fonu"
-```
-
-| Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
-| `fund_type` | `"YAT" \| "EMK"` | `"YAT"` | Fund type to list categories for |
-| `refresh` | `bool` | `False` | When `True`, bypass cache and fetch fresh data |
-
-| Field | Type | Description |
-|-------|------|-------------|
-| `code` | `int` | Numeric umbrella type code |
-| `name` | `str` | Umbrella type name |
+| Constraint | Behavior in `tefas-client` |
+|---|---|
+| **Rate limit (~6 req/min)** | Built-in jitter + exponential backoff on 429 (or `sleep_on_rate_limit=False` for custom control). Prefer `fund_code=""` bulk queries over per-fund loops. |
+| **~28-day window** | Automatically split into ≤28-day chunks. |
+| **Row pagination (`bitSira`)** | Automatically paginated with `50,000` page size so bulk queries never truncate. |
+| **Weekends & holidays** | Weekend dates snap back to Friday automatically. |
+| **WAF / datacenter IPs** | Datacenter IPs (AWS/GCP/Azure) may receive HTTP 403/503 from TEFAS WAF; use a residential IP. |
 
 ---
 
-### `Tefas.fetch_founders(fund_type: "YAT" | "EMK" = "YAT", *, refresh: bool = False) -> list[Founder]`
+## Contributing & License
 
-List founder institution codes and names. Pass the returned `code` values as `founder_code` in `fetch()`.
+Contributions are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for local setup (`uv`, `pytest`, `ruff`, `mypy --strict`).
 
-Results are **cached per instance** — the second call returns the same list without hitting the API. Pass `refresh=True` to force a fresh request.
-
-```python
-from tefas_client import Tefas
-
-with Tefas() as tefas:
-    founders = tefas.fetch_founders()          # fetches from API
-    founders = tefas.fetch_founders()          # returns cached result
-    founders = tefas.fetch_founders(refresh=True)  # forces fresh fetch
-    for f in founders:
-        print(f.code, f.name)  # e.g. "IPO" "İŞ PORTFÖY YÖNETİMİ A.Ş."
-```
-
-| Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
-| `fund_type` | `"YAT" \| "EMK"` | `"YAT"` | Fund type to list founders for |
-| `refresh` | `bool` | `False` | When `True`, bypass cache and fetch fresh data |
-
-| Field | Type | Description |
-|-------|------|-------------|
-| `code` | `str` | Founder institution code |
-| `name` | `str` | Founder institution name |
-| `fund_type` | `str \| None` | Fund type indicator |
-
-### `Fund`
-
-Represents a single fund.
-
-```python
-fund: Fund
-fund.code          # "AAK"
-fund.title         # "Ak Portfoy Amerikan Dolar Yabanci BYF"
-fund.latest()      # History (most recent entry)
-fund.history       # list[History] (all historical entries, oldest first)
-```
-
-| Attribute | Type | Description |
-|-----------|------|-------------|
-| `code` | `str` | TEFAS fund code (e.g. "AAK") |
-| `title` | `str` | Full fund name in Turkish |
-| `history` | `list[History]` | Chronological price/metric history, oldest first |
-
-### `History`
-
-Single fund snapshot for a trading date.
-
-```python
-h: History
-h.price                    # Fund unit price (NAV) in TRY
-h.market_cap              # Portfolio value in TRY
-h.number_of_investors     # Active investor count
-h.allocation              # Allocation data (if requested)
-```
-
-| Field | Type | Description |
-|-------|------|-------------|
-| `date` | `date` | Trading date (never a weekend/holiday) |
-| `price` | `float \| None` | Fund unit price (NAV) in TRY |
-| `market_cap` | `float \| None` | Portfolio size (TRY) |
-| `number_of_shares` | `float \| None` | Total circulating shares |
-| `number_of_investors` | `int \| None` | Active investor count |
-| `exchange_bulletin_price` | `float \| None` | Exchange bulletin price (BYF only) |
-| `allocation` | `Allocation \| None` | Portfolio breakdown (if `include_allocation=True`) |
-
-### `Allocation`
-
-Portfolio composition snapshot.
-
-```python
-a: Allocation
-a.assets           # {"US0378331005": 45.5, "IE00B4L5Y983": 30.2, ...}
-a.asset_names      # {"US0378331005": "APPLE INC.", ...}
-```
-
-| Field | Type | Description |
-|-------|------|-------------|
-| `date` | `date` | Allocation date |
-| `assets` | `dict[str, float]` | `{ISIN: percentage_allocation}` |
-| `asset_names` | `dict[str, str]` | `{ISIN: security_name}` |
-
-## Exceptions
-
-All exceptions inherit from `TefasError` and can be caught with:
-
-```python
-from tefas_client import Tefas, TefasError
-
-try:
-    with Tefas() as tefas:
-        funds = tefas.fetch("AAK", start_date=date(2024, 1, 1))
-except TefasError as e:
-    print(f"TEFAS error: {e}")
-```
-
-| Exception | When | Example |
-|-----------|------|---------|
-| `TefasError` | Base class for all library errors | `except TefasError: pass` |
-| `RateLimitError` | HTTP 429 after retries (has `retry_after` attribute) | `except RateLimitError as e: time.sleep(e.retry_after)` |
-| `EmptyResponseError` | API returned 200 but no rows for query | `except EmptyResponseError: print("No data")` |
-
-## Known Constraints
-
-| Constraint | Impact | Workaround |
-|-----------|--------|-----------|
-| **Rate limit** | ~6 req/min, retries with backoff, raises after 3 failures | Space requests ≥10s apart, use batch queries |
-| **28-day window** | Max query is ~28 calendar days | Automatic; `fetch()` chunks larger ranges |
-| **No weekend data** | TEFAS closed weekends/holidays | Dates auto-adjust to nearest Friday |
-| **WAF/IP blocks** | Datacenter IPs may get 403/503 | Use residential IP or VPN |
-| **Synchronous only** | No built-in async/await | Use `asyncio.to_thread()` if needed (advanced) |
-
-## Troubleshooting
-
-### "403 Forbidden" or "503 Service Unavailable"
-
-**Cause:** TEFAS WAF blocks datacenter IP ranges (AWS, Azure, etc.)
-
-**Solution:**
-- Use a residential VPN or local ISP connection
-- For production: Use a proxy service with residential IPs
-- The library auto-retries; wait a few seconds before trying again
-
-### "RateLimitError: Retry after X seconds"
-
-**Cause:** Too many requests to TEFAS API (>6/min)
-
-**Solution:**
-```python
-import time
-from tefas_client import Tefas, RateLimitError
-
-with Tefas() as tefas:
-    for fund_code in ["AAK", "AAFTIYTF", "AKBLV"]:
-        try:
-            funds = tefas.fetch(fund_code, start_date=date.today(), end_date=date.today())
-        except RateLimitError as e:
-            print(f"Rate limited. Waiting {e.retry_after}s...")
-            time.sleep(e.retry_after + 1)  # +1 for safety margin
-            # Retry logic here
-```
-
-### "EmptyResponseError"
-
-**Cause:** No trading data for that date (e.g., weekend, holiday, fund didn't exist)
-
-**Solution:**
-```python
-from tefas_client import Tefas, EmptyResponseError
-
-try:
-    with Tefas() as tefas:
-        # Try a date range instead of single day
-        funds = tefas.fetch("AAK", start_date=date(2024, 1, 1), end_date=date(2024, 1, 10))
-except EmptyResponseError:
-    print("No data available; fund may not have existed or dates were all holidays")
-```
-
-### Slow performance
-
-**Tip 1:** Use context manager (reuses connection across multiple `fetch()` calls)
-```python
-# ✅ Good: single connection for 3 calls
-with Tefas() as tefas:
-    funds1 = tefas.fetch("AAK", ...)
-    funds2 = tefas.fetch("AAFTIYTF", ...)
-    funds3 = tefas.fetch("AKBLV", ...)
-```
-
-**Tip 2:** Fetch all funds in one call instead of per-code
-```python
-# ✅ Good: 1 request
-with Tefas() as tefas:
-    all_funds = tefas.fetch(start_date=date.today(), end_date=date.today())  
-    tefas_funds = {k: v for k, v in all_funds.items() if k.startswith("AAFTI")}
-
-# ❌ Avoid: 3 requests
-with Tefas() as tefas:
-    funds1 = tefas.fetch("AAK", ...)
-    funds2 = tefas.fetch("AAFTIYTF", ...)
-    funds3 = tefas.fetch("AKBLV", ...)
-```
-
-**Tip 3:** Use shorter date ranges
-```python
-# ✅ Good: smaller response, faster
-with Tefas() as tefas:
-    funds = tefas.fetch("AAK", start_date=date(2024, 1, 1), end_date=date(2024, 1, 31))
-
-# ❌ Slow: year of data
-with Tefas() as tefas:
-    funds = tefas.fetch("AAK", start_date=date(2023, 1, 1), end_date=date(2024, 12, 31))
-```
-
-## Contributing
-
-We welcome contributions! To get started:
-
-```bash
-# Clone and install
-git clone https://github.com/semudu/tefas-client
-cd tefas-client
-make install
-
-# Run tests
-make test
-
-# Lint and format
-make lint
-make format
-```
-
-**Development workflow:**
-- Fork the repository on GitHub
-- Create a feature branch: `git checkout -b feature/my-feature`
-- Make your changes and ensure tests pass (`make test`)
-- Commit: `git commit -am "Add my feature"`
-- Push and open a pull request
-
-**Code style:**
-- Python 3.10+ with type hints
-- Ruff for formatting and linting
-- Mypy for static type checking
-- Pytest for testing
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) (if available) or open an issue to discuss ideas.
-
-## License
-
-[MIT](LICENSE) — Free for personal and commercial use
-
----
-
-<div align="center">
-
-**Questions?** [Open an issue](https://github.com/semudu/tefas-client/issues)  
-**Found a bug?** [Report it](https://github.com/semudu/tefas-client/issues/new)  
-**Have a feature idea?** [Suggest it](https://github.com/semudu/tefas-client/discussions)
-
-</div>
+Licensed under the [MIT License](LICENSE).

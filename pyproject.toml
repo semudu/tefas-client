@@ -5,11 +5,28 @@ build-backend = "hatchling.build"
 [project]
 name = "tefas-client"
 dynamic = ["version"]
-description = "Fetch fund data from https://www.tefas.gov.tr"
+description = "Type-safe Python client for TEFAS & BEFAS (Turkish investment, pension & ETF funds) — prices, allocations, profiles, and snapshots"
 readme = "README.md"
 license = { file = "LICENSE" }
 authors = [{ name = "Serhat Mutlu Durmaz", email = "serhat.md@gmail.com" }]
-keywords = ["TEFAS", "fund", "fon", "client", "turkey", "finance"]
+keywords = [
+    "TEFAS",
+    "BEFAS",
+    "BES",
+    "tefas-api",
+    "yatirim-fonu",
+    "emeklilik-fonu",
+    "BYF",
+    "ETF",
+    "fund",
+    "fon",
+    "takasbank",
+    "portfolio",
+    "pydantic",
+    "turkey",
+    "turkish-finance",
+    "finance",
+]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
@@ -40,6 +57,8 @@ dev = [
 [project.urls]
 Homepage = "https://github.com/semudu/tefas-client"
 Repository = "https://github.com/semudu/tefas-client"
+"Turkish Docs" = "https://github.com/semudu/tefas-client/blob/main/README.tr.md"
+"LLM Guide" = "https://github.com/semudu/tefas-client/blob/main/LLM_USAGE.md"
 "Bug Tracker" = "https://github.com/semudu/tefas-client/issues"
 Changelog = "https://github.com/semudu/tefas-client/releases"
 
